@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Station Météo IoT — Dashboard Grafana · EL Hadji Fallou Mbacké Thiam</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#111217;--surface:#181b1f;--surface2:#1f2228;--surface3:#22262e;
+  --orange:#ff7f3f;--teal:#52cdc8;--blue:#5794f2;--green:#73bf69;--red:#f2495c;--yellow:#fade2a;
+  --text:#d8d9da;--muted:#9da5b4;--border:#2c3038;
+  --ff:'IBM Plex Sans',sans-serif;--ff-mono:'IBM Plex Mono',monospace;
+}
+body{font-family:var(--ff);background:var(--bg);color:var(--text);min-height:100vh}
+
+/* GRAFANA-STYLE TOPBAR */
+.topbar{display:flex;align-items:center;justify-content:space-between;
+  padding:0 1.5rem;height:48px;background:var(--surface);
+  border-bottom:1px solid var(--border);position:sticky;top:0;z-index:20}
+.topbar-left{display:flex;align-items:center;gap:1.2rem}
+.grafana-logo{display:flex;align-items:center;gap:.5rem;font-size:.85rem;font-weight:600;color:var(--orange)}
+.grafana-logo svg{width:22px;height:22px}
+.dash-title{font-size:.88rem;font-weight:500;color:var(--text)}
+.dash-tag{font-family:var(--ff-mono);font-size:.65rem;background:var(--surface2);border:1px solid var(--border);border-radius:3px;padding:.15rem .5rem;color:var(--muted)}
+.topbar-right{display:flex;align-items:center;gap:1rem}
+.time-range{font-family:var(--ff-mono);font-size:.72rem;background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:.3rem .8rem;color:var(--muted);cursor:pointer}
+.refresh-btn{font-family:var(--ff-mono);font-size:.72rem;background:var(--orange);color:#fff;border:none;border-radius:4px;padding:.3rem .7rem;cursor:pointer;font-weight:600}
+.live-indicator{display:flex;align-items:center;gap:.35rem;font-family:var(--ff-mono);font-size:.68rem;color:var(--green)}
+.live-dot{width:6px;height:6px;border-radius:50%;background:var(--green);animation:blink 1.5s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+
+/* DASHBOARD BODY */
+.dash-body{padding:1rem 1.5rem;max-width:1700px;margin:0 auto}
+
+/* PANEL ROWS */
+.row{display:grid;gap:1rem;margin-bottom:1rem}
+.row-stats{grid-template-columns:repeat(4,1fr)}
+.row-main{grid-template-columns:2fr 1fr}
+.row-bottom{grid-template-columns:repeat(3,1fr)}
+
+/* STAT PANEL */
+.stat-panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:1rem 1.2rem;position:relative;overflow:hidden;transition:border-color .2s}
+.stat-panel:hover{border-color:var(--surface3)}
+.stat-panel::after{content:'';position:absolute;top:0;left:0;bottom:0;width:3px;background:var(--accent,var(--orange))}
+.stat-label{font-size:.7rem;color:var(--muted);margin-bottom:.3rem;font-weight:500;text-transform:uppercase;letter-spacing:.05em}
+.stat-value{font-family:var(--ff-mono);font-size:2rem;font-weight:600;line-height:1;letter-spacing:-.02em}
+.stat-unit{font-family:var(--ff-mono);font-size:.72rem;color:var(--muted);margin-top:.2rem}
+.stat-sparkline{position:absolute;right:0;bottom:0;top:0;width:80px;opacity:.3}
+.stat-trend{position:absolute;top:.8rem;right:.8rem;font-family:var(--ff-mono);font-size:.65rem;padding:.1rem .4rem;border-radius:2px}
+.stat-trend.up{background:rgba(115,191,105,.15);color:var(--green)}
+.stat-trend.down{background:rgba(242,73,92,.15);color:var(--red)}
+.stat-trend.warn{background:rgba(250,222,42,.12);color:var(--yellow)}
+
+/* CHART PANEL */
+.chart-panel{background:var(--surface);border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.panel-header{display:flex;justify-content:space-between;align-items:center;padding:.6rem 1rem;border-bottom:1px solid var(--border);background:var(--surface2)}
+.panel-title{font-size:.82rem;font-weight:600}
+.panel-actions{display:flex;gap:.4rem}
+.panel-btn{font-family:var(--ff-mono);font-size:.6rem;background:var(--surface3);border:1px solid var(--border);border-radius:3px;padding:.15rem .5rem;color:var(--muted);cursor:pointer}
+.panel-body{padding:.8rem 1rem}
+canvas{max-height:180px}
+
+/* GAUGE PANEL */
+.gauge-wrap{display:flex;flex-direction:column;height:100%}
+.gauges-row{display:flex;gap:1.5rem;justify-content:space-around;padding:1rem 0;flex:1;align-items:center}
+.gauge-item{text-align:center;flex:1}
+.gauge-arc{width:80px;height:80px;margin:0 auto .5rem}
+.gauge-val{font-family:var(--ff-mono);font-size:1.1rem;font-weight:600;line-height:1}
+.gauge-lbl{font-size:.65rem;color:var(--muted);margin-top:.15rem;text-transform:uppercase;letter-spacing:.04em}
+
+/* ALERT PANEL */
+.alert-panel{background:var(--surface);border:1px solid var(--border);border-radius:4px}
+.alert-item{display:flex;align-items:center;gap:.8rem;padding:.5rem 1rem;border-bottom:1px solid var(--border);font-size:.78rem}
+.alert-item:last-child{border-bottom:none}
+.alert-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.alert-dot.ok{background:var(--green)}
+.alert-dot.warn{background:var(--yellow);animation:blink 2s infinite}
+.alert-dot.crit{background:var(--red);animation:blink .8s infinite}
+.alert-text{flex:1;color:var(--text)}
+.alert-time{font-family:var(--ff-mono);font-size:.62rem;color:var(--muted)}
+
+/* MQTT LOG */
+.log-panel{background:var(--surface);border:1px solid var(--border);border-radius:4px}
+.log-body{font-family:var(--ff-mono);font-size:.65rem;padding:.8rem 1rem;max-height:140px;overflow-y:auto;display:flex;flex-direction:column;gap:.25rem}
+.log-line{display:flex;gap:.7rem}
+.log-ts{color:var(--muted);flex-shrink:0}
+.log-topic{color:var(--teal);flex-shrink:0}
+.log-val{color:var(--green)}
+.log-line.err .log-val{color:var(--red)}
+
+/* FOOTER */
+.dash-footer{text-align:center;padding:.8rem;font-family:var(--ff-mono);font-size:.62rem;color:var(--muted);border-top:1px solid var(--border);margin-top:.5rem}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-left">
+    <span class="grafana-logo">
+      <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="16" cy="16" r="14" stroke="#ff7f3f" stroke-width="2"/>
+        <path d="M10 16h12M16 10v12" stroke="#ff7f3f" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+      Grafana
+    </span>
+    <span class="dash-title">Station Météo IoT — Dakar, Sénégal</span>
+    <span class="dash-tag">STM32 · MQTT · Node-RED</span>
+  </div>
+  <div class="topbar-right">
+    <span class="live-indicator"><span class="live-dot"></span>LIVE</span>
+    <select class="time-range" onchange="setRange(this.value)">
+      <option value="1">Dernière 1h</option>
+      <option value="6">Dernières 6h</option>
+      <option value="24" selected>Dernières 24h</option>
+      <option value="168">7 jours</option>
+    </select>
+    <button class="refresh-btn" onclick="refreshAll()">↻ Refresh</button>
+  </div>
+</div>
+
+<div class="dash-body">
+
+  <!-- ROW 1 : STATS -->
+  <div class="row row-stats">
+    <div class="stat-panel" style="--accent:var(--orange)">
+      <div class="stat-label">Température</div>
+      <div class="stat-value" id="sv-temp" style="color:var(--orange)">28.4</div>
+      <div class="stat-unit">°C — BME280</div>
+      <span class="stat-trend up" id="st-temp">↑ +0.3°C</span>
+    </div>
+    <div class="stat-panel" style="--accent:var(--teal)">
+      <div class="stat-label">Humidité</div>
+      <div class="stat-value" id="sv-hum" style="color:var(--teal)">67.2</div>
+      <div class="stat-unit">%RH — BME280</div>
+      <span class="stat-trend down" id="st-hum">↓ -2.1%</span>
+    </div>
+    <div class="stat-panel" style="--accent:var(--blue)">
+      <div class="stat-label">Pression</div>
+      <div class="stat-value" id="sv-press" style="color:var(--blue)">1013.2</div>
+      <div class="stat-unit">hPa — BME280</div>
+      <span class="stat-trend up" id="st-press">→ stable</span>
+    </div>
+    <div class="stat-panel" style="--accent:var(--yellow)">
+      <div class="stat-label">Luminosité</div>
+      <div class="stat-value" id="sv-lux" style="color:var(--yellow)">38500</div>
+      <div class="stat-unit">lux — BH1750</div>
+      <span class="stat-trend warn" id="st-lux">☀ Ensoleillé</span>
+    </div>
+  </div>
+
+  <!-- ROW 2 : MAIN CHART + GAUGES -->
+  <div class="row row-main">
+    <div class="chart-panel">
+      <div class="panel-header">
+        <span class="panel-title">Données environnementales — temps réel</span>
+        <div class="panel-actions">
+          <button class="panel-btn" onclick="toggleSeries('temp')">T°</button>
+          <button class="panel-btn" onclick="toggleSeries('hum')">HR</button>
+          <button class="panel-btn" onclick="toggleSeries('press')">P</button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <canvas id="mainChart"></canvas>
+      </div>
+    </div>
+    <div class="chart-panel gauge-wrap">
+      <div class="panel-header">
+        <span class="panel-title">Niveaux actuels</span>
+      </div>
+      <div class="gauges-row">
+        <div class="gauge-item">
+          <canvas id="gaugeTemp" class="gauge-arc" width="80" height="80"></canvas>
+          <div class="gauge-val" id="gv-temp" style="color:var(--orange)">28.4°C</div>
+          <div class="gauge-lbl">Température</div>
+        </div>
+        <div class="gauge-item">
+          <canvas id="gaugeHum" class="gauge-arc" width="80" height="80"></canvas>
+          <div class="gauge-val" id="gv-hum" style="color:var(--teal)">67%</div>
+          <div class="gauge-lbl">Humidité</div>
+        </div>
+        <div class="gauge-item">
+          <canvas id="gaugeLux" class="gauge-arc" width="80" height="80"></canvas>
+          <div class="gauge-val" id="gv-lux" style="color:var(--yellow)">38k lux</div>
+          <div class="gauge-lbl">Luminosité</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ROW 3 : BOTTOM PANELS -->
+  <div class="row row-bottom">
+    <div class="chart-panel">
+      <div class="panel-header">
+        <span class="panel-title">Pression atmosphérique (hPa)</span>
+      </div>
+      <div class="panel-body">
+        <canvas id="pressChart"></canvas>
+      </div>
+    </div>
+    <div class="alert-panel">
+      <div class="panel-header">
+        <span class="panel-title">État des alertes</span>
+      </div>
+      <div id="alerts-list">
+        <div class="alert-item"><span class="alert-dot ok"></span><span class="alert-text">Température — dans les seuils [5–45°C]</span><span class="alert-time" id="alt-t">--:--</span></div>
+        <div class="alert-item"><span class="alert-dot ok"></span><span class="alert-text">Humidité — dans les seuils [0–90%]</span><span class="alert-time" id="alt-h">--:--</span></div>
+        <div class="alert-item"><span class="alert-dot ok"></span><span class="alert-text">Pression — normale [>980 hPa]</span><span class="alert-time" id="alt-p">--:--</span></div>
+        <div class="alert-item"><span class="alert-dot ok"></span><span class="alert-text">MQTT Broker — connecté</span><span class="alert-time" id="alt-m">--:--</span></div>
+        <div class="alert-item"><span class="alert-dot ok"></span><span class="alert-text">STM32 — heartbeat OK</span><span class="alert-time" id="alt-s">--:--</span></div>
+      </div>
+    </div>
+    <div class="log-panel">
+      <div class="panel-header">
+        <span class="panel-title">MQTT — Messages reçus</span>
+        <div class="panel-actions"><button class="panel-btn" onclick="clearLog()">Clear</button></div>
+      </div>
+      <div class="log-body" id="mqtt-log"></div>
+    </div>
+  </div>
+
+</div>
+
+<div class="dash-footer">
+  Dashboard Station Météo IoT · EL Hadji Fallou Mbacké Thiam · STM32 + Node-RED + Grafana · Dakar 2024-2025
+</div>
+
+<script>
+// ─── CONFIG ───────────────────────────────────────────────────────────
+const HOURS = 24;
+let timeRange = 24;
+
+Chart.defaults.color = '#9da5b4';
+Chart.defaults.borderColor = '#2c3038';
+Chart.defaults.font.family = "'IBM Plex Mono', monospace";
+Chart.defaults.font.size = 10;
+
+// ─── DATA GENERATOR ───────────────────────────────────────────────────
+function genSeries(hours) {
+  const now = Date.now();
+  const step = 10 * 60 * 1000; // 10 minutes
+  const n = Math.round((hours * 3600000) / step);
+  const labels = [], temp = [], hum = [], press = [], lux = [];
+
+  for (let i = 0; i < n; i++) {
+    const ts = new Date(now - (n - i) * step);
+    const h = ts.getHours() + ts.getMinutes()/60;
+    labels.push(ts.toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'}));
+    temp.push(+(26 + 4*Math.sin((h-6)*Math.PI/12) + (Math.random()-0.5)*0.8).toFixed(1));
+    hum.push(+(70 - 15*Math.sin((h-6)*Math.PI/12) + (Math.random()-0.5)*2).toFixed(1));
+    press.push(+(1012 + 2*Math.sin(i/20) + (Math.random()-0.5)*0.5).toFixed(1));
+    const daylight = Math.max(0, 55000*Math.exp(-((h-13)**2)/10));
+    lux.push(+( daylight * (0.8 + 0.2*Math.random()) ).toFixed(0));
+  }
+  return {labels, temp, hum, press, lux};
+}
+
+let data = genSeries(timeRange);
+
+// ─── CHARTS INIT ──────────────────────────────────────────────────────
+const chartOpts = (yLabel) => ({
+  responsive:true, animation:false,
+  interaction:{mode:'index',intersect:false},
+  plugins:{legend:{labels:{boxWidth:10,padding:10,color:'#9da5b4'}}},
+  scales:{
+    x:{ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:8},grid:{color:'#2c3038'}},
+    y:{title:{display:true,text:yLabel,color:'#9da5b4'},grid:{color:'#2c3038'}}
+  }
+});
+
+// Skip labels for readability
+function sparseLabels(arr, n=12) {
+  const skip = Math.ceil(arr.length/n);
+  return arr.map((l,i)=>i%skip===0?l:'');
+}
+
+let mainChart, pressChart2;
+
+function initCharts() {
+  const sl = sparseLabels(data.labels);
+
+  if(mainChart) mainChart.destroy();
+  mainChart = new Chart(document.getElementById('mainChart'), {
+    type:'line',
+    data:{
+      labels:sl,
+      datasets:[
+        {label:'Température (°C)',data:data.temp,borderColor:'#ff7f3f',backgroundColor:'#ff7f3f18',borderWidth:1.5,fill:true,pointRadius:0,tension:.4,yAxisID:'y'},
+        {label:'Humidité (%)',data:data.hum,borderColor:'#52cdc8',backgroundColor:'#52cdc818',borderWidth:1.5,fill:true,pointRadius:0,tension:.4,yAxisID:'y2'},
+      ]
+    },
+    options:{
+      responsive:true,animation:false,
+      interaction:{mode:'index',intersect:false},
+      plugins:{legend:{labels:{boxWidth:8,padding:10,color:'#9da5b4'}}},
+      scales:{
+        x:{ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:8},grid:{color:'#2c3038'}},
+        y:{title:{display:true,text:'T°C',color:'#ff7f3f'},grid:{color:'#2c3038'},position:'left'},
+        y2:{title:{display:true,text:'HR%',color:'#52cdc8'},grid:{display:false},position:'right'}
+      }
+    }
+  });
+
+  if(pressChart2) pressChart2.destroy();
+  pressChart2 = new Chart(document.getElementById('pressChart'), {
+    type:'line',
+    data:{labels:sl,datasets:[{
+      label:'Pression hPa',data:data.press,
+      borderColor:'#5794f2',backgroundColor:'#5794f215',
+      borderWidth:1.5,fill:true,pointRadius:0,tension:.3
+    }]},
+    options:{...chartOpts('hPa'), plugins:{legend:{display:false}}}
+  });
+}
+
+// ─── GAUGES (canvas arc) ──────────────────────────────────────────────
+function drawGauge(canvasId, value, min, max, color) {
+  const c = document.getElementById(canvasId);
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  const pct = Math.min(1, Math.max(0, (value - min) / (max - min)));
+  const cx = 40, cy = 44, r = 32;
+  const startAngle = Math.PI * 0.75;
+  const endAngle = Math.PI * 2.25;
+  const fillAngle = startAngle + pct * (endAngle - startAngle);
+
+  ctx.clearRect(0, 0, 80, 80);
+
+  // Track
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, startAngle, endAngle);
+  ctx.strokeStyle = '#2c3038';
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // Fill
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, startAngle, fillAngle);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+}
+
+function updateGauges(t, h, l) {
+  drawGauge('gaugeTemp', t, 0, 50, '#ff7f3f');
+  drawGauge('gaugeHum', h, 0, 100, '#52cdc8');
+  drawGauge('gaugeLux', Math.log10(l+1), 0, Math.log10(100001), '#fade2a');
+  document.getElementById('gv-temp').textContent = t.toFixed(1) + '°C';
+  document.getElementById('gv-hum').textContent = h.toFixed(0) + '%';
+  document.getElementById('gv-lux').textContent = l > 999 ? (l/1000).toFixed(1)+'k' : l.toFixed(0);
+}
+
+// ─── STAT VALUES UPDATE ───────────────────────────────────────────────
+function updateStats() {
+  const last = data.temp.length - 1;
+  const T = data.temp[last], H = data.hum[last], P = data.press[last], L = data.lux[last];
+  const Tp = data.temp[Math.max(0,last-6)], Hp = data.hum[Math.max(0,last-6)];
+
+  document.getElementById('sv-temp').textContent = T.toFixed(1);
+  document.getElementById('sv-hum').textContent = H.toFixed(1);
+  document.getElementById('sv-press').textContent = P.toFixed(1);
+  document.getElementById('sv-lux').textContent = L > 999 ? (L/1000).toFixed(0)+'k' : L.toFixed(0);
+
+  const dT = T - Tp;
+  document.getElementById('st-temp').textContent = dT > 0 ? `↑ +${dT.toFixed(1)}°C` : `↓ ${dT.toFixed(1)}°C`;
+  document.getElementById('st-temp').className = 'stat-trend ' + (dT > 0 ? 'up' : 'down');
+
+  // Luminosité label
+  const st = document.getElementById('st-lux');
+  if (L > 30000) { st.textContent = '☀ Ensoleillé'; st.className = 'stat-trend warn'; }
+  else if (L > 5000) { st.textContent = '⛅ Nuageux'; st.className = 'stat-trend up'; }
+  else { st.textContent = '🌙 Nuit'; st.className = 'stat-trend down'; }
+
+  updateGauges(T, H, L);
+  updateAlerts(T, H, P);
+}
+
+// ─── ALERTS ──────────────────────────────────────────────────────────
+function updateAlerts(T, H, P) {
+  const now = new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  document.getElementById('alt-t').textContent = now;
+  document.getElementById('alt-h').textContent = now;
+  document.getElementById('alt-p').textContent = now;
+  document.getElementById('alt-m').textContent = now;
+  document.getElementById('alt-s').textContent = now;
+
+  const items = document.querySelectorAll('.alert-item');
+  const dot0 = items[0].querySelector('.alert-dot');
+  const dot1 = items[1].querySelector('.alert-dot');
+  const dot2 = items[2].querySelector('.alert-dot');
+
+  dot0.className = 'alert-dot ' + (T > 45 || T < 5 ? 'crit' : 'ok');
+  items[0].querySelector('.alert-text').textContent =
+    T > 45 ? `⚠ ALERTE CRITIQUE — Température ${T}°C > 45°C` :
+    T < 5 ? `⚠ ALERTE — Température ${T}°C < 5°C` :
+    `Température — dans les seuils [5–45°C]`;
+
+  dot1.className = 'alert-dot ' + (H > 90 ? 'warn' : 'ok');
+  dot2.className = 'alert-dot ' + (P < 980 ? 'warn' : 'ok');
+}
+
+// ─── MQTT LOG ─────────────────────────────────────────────────────────
+const topics = ['meteo/temperature','meteo/humidite','meteo/pression','meteo/luminosite'];
+function addMQTTLog() {
+  const log = document.getElementById('mqtt-log');
+  const now = new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const last = data.temp.length - 1;
+  const vals = [data.temp[last],data.hum[last],data.press[last],data.lux[last]];
+  const units = ['°C','%RH','hPa','lux'];
+  const t = Math.floor(Math.random()*topics.length);
+  const line = document.createElement('div');
+  line.className = 'log-line';
+  line.innerHTML = `<span class="log-ts">${now}</span><span class="log-topic">${topics[t]}</span><span class="log-val">${vals[t]?.toFixed ? vals[t].toFixed(1) : vals[t]} ${units[t]}</span>`;
+  log.appendChild(line);
+  if (log.children.length > 20) log.removeChild(log.firstChild);
+  log.scrollTop = log.scrollHeight;
+}
+
+function clearLog() { document.getElementById('mqtt-log').innerHTML = ''; }
+
+// ─── LIVE DATA UPDATE ─────────────────────────────────────────────────
+function pushNewPoint() {
+  const last = data.temp.length - 1;
+  const T = data.temp[last], H = data.hum[last], P = data.press[last];
+  const now = new Date();
+  const h = now.getHours() + now.getMinutes()/60;
+
+  data.labels.push(now.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}));
+  data.temp.push(+(T + (Math.random()-.5)*0.4).toFixed(1));
+  data.hum.push(+(H + (Math.random()-.5)*0.8).toFixed(1));
+  data.press.push(+(P + (Math.random()-.5)*0.2).toFixed(1));
+  data.lux.push(+(Math.max(0, 55000*Math.exp(-((h-13)**2)/10)*(0.85+0.15*Math.random()))).toFixed(0));
+
+  // Keep window
+  if (data.labels.length > 300) {
+    ['labels','temp','hum','press','lux'].forEach(k=>data[k].shift());
+  }
+
+  const sl = sparseLabels(data.labels);
+  mainChart.data.labels = sl;
+  mainChart.data.datasets[0].data = data.temp;
+  mainChart.data.datasets[1].data = data.hum;
+  mainChart.update('none');
+
+  pressChart2.data.labels = sl;
+  pressChart2.data.datasets[0].data = data.press;
+  pressChart2.update('none');
+
+  updateStats();
+  addMQTTLog();
+}
+
+// ─── CONTROLS ──────────────────────────────────────────────────────────
+function setRange(h) { timeRange=+h; data=genSeries(h); initCharts(); updateStats(); }
+function refreshAll() { data=genSeries(timeRange); initCharts(); updateStats(); }
+function toggleSeries(s) {
+  const map = {temp:0,hum:1};
+  if (map[s] !== undefined) {
+    mainChart.data.datasets[map[s]].hidden = !mainChart.data.datasets[map[s]].hidden;
+    mainChart.update();
+  }
+}
+
+// ─── INIT ──────────────────────────────────────────────────────────────
+initCharts();
+updateStats();
+addMQTTLog();
+
+// Live: new MQTT message every 10 seconds
+setInterval(pushNewPoint, 10000);
+// More frequent stat refresh
+setInterval(updateStats, 2000);
+setInterval(addMQTTLog, 4000);
+</script>
+</body>
+</html>
